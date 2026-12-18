@@ -1,134 +1,105 @@
 const http = require("http");
 
-const puppeteer = require("puppeteer");
+const { BadRequest, parseFreemapUrl } = require("./freemapUrl.js");
+const { renderMap } = require("./render.js");
+const { getOsmGeometry, getTile } = require("./sources.js");
 
-const { withSearchStyle } = require("./searchStyle.js");
+async function createSnapshot({
+  url,
+  viewport,
+  imageProperties,
+  searchResultStyle,
+  attribution,
+}) {
+  const map = parseFreemapUrl(url);
 
-// Puppeteer's own signal handlers close the browser but keep Node running.
-puppeteer
-  .launch({ handleSIGINT: false, handleSIGTERM: false })
-  .then((browser) => {
-    for (const signal of ["SIGINT", "SIGTERM"]) {
-      process.once(signal, () => browser.close().finally(() => process.exit()));
+  // With a view, a map without an outline (a deleted element, the API down)
+  // beats no image.
+  const geometries = (
+    await Promise.all(
+      map.elements.map(({ type, id }) =>
+        getOsmGeometry(type, id).catch((err) => {
+          if (!map.view) {
+            throw err;
+          }
+
+          console.warn(`Not outlined, ${type} ${id}: ${err.message}`);
+        }),
+      ),
+    )
+  ).filter(Boolean);
+
+  return renderMap({
+    geometries,
+    view: map.view,
+    viewport,
+    style: searchResultStyle,
+    attribution: attribution === undefined ? map.attribution : attribution,
+    tileUrl: map.tileUrl,
+    getTile,
+    imageProperties,
+  });
+}
+
+function fail(res, status, err) {
+  console.error(err);
+
+  res.writeHead(status, { "Content-Type": "text/plain; charset=utf-8" });
+
+  res.end(String(err.message ?? err));
+}
+
+const MAX_BODY = 64 * 1024;
+
+const server = http.createServer((req, res) => {
+  const chunks = [];
+
+  let size = 0;
+
+  req.on("data", (chunk) => {
+    size += chunk.length;
+
+    if (size > MAX_BODY) {
+      fail(res, 413, new Error("Request too large"));
+
+      req.destroy();
+    } else {
+      chunks.push(chunk);
     }
-
-    const requestListener = function (req, res) {
-      const chunks = [];
-
-      req.on("data", (chunk) => {
-        chunks.push(chunk);
-      });
-
-      req.on("end", () => {
-        try {
-          const data = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-
-          createScreenshot(browser, data)
-            .then((buffer) => {
-              res.writeHead(200, {
-                "Content-Type":
-                  "image/" + (data.imageProperties?.type ?? "jpeg"),
-              });
-
-              res.end(buffer);
-            })
-            .catch((err) => {
-              console.error(err);
-
-              res.writeHead(500);
-
-              res.end(err.toString());
-            });
-        } catch (err) {
-          console.error(err);
-
-          res.writeHead(500);
-
-          res.end(err.toString());
-        }
-      });
-    };
-
-    const server = http.createServer(requestListener);
-
-    const port = Number(process.env.PORT || 8080);
-
-    server.listen(port, () => {
-      console.log(`Listening on port ${port}.`);
-    });
   });
 
-// What stays on the page: the map (either map library's) and the image of
-// MapTiler's required logo.
-const KEPT =
-  '.maplibregl-map, .leaflet-container, a[href="https://www.maptiler.com"] > img';
+  req.on("end", () => {
+    let data;
 
-// `display`, not `visibility`: Freemap fits the map beside its open panels.
-const HIDE_UI_CSS = `
-  body *:not(:is(${KEPT}), :is(${KEPT}) *, :has(${KEPT})) {
-    display: none !important;
-  }
-`;
+    try {
+      data = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    } catch (err) {
+      fail(res, 400, err);
 
-const MAP_IDLE_TIMEOUT = 30_000;
+      return;
+    }
 
-/**
- *
- * @param {puppeteer.Browser} browser
- * @param {*} options
- * @returns
- */
-async function createScreenshot(
-  browser,
-  {
-    viewport = {},
-    url,
-    imageProperties = { type: "jpeg", quality: 90 },
-    searchResultStyle,
-  },
-) {
-  const pageUrl = withSearchStyle(url, searchResultStyle);
+    createSnapshot(data).then(
+      (buffer) => {
+        res.writeHead(200, {
+          "Content-Type": "image/" + (data.imageProperties?.type ?? "jpeg"),
+        });
 
-  // A context of its own: tabs of a shared window stop drawing once another
-  // opens, and share the settings Freemap remembers.
-  const context = await browser.createBrowserContext();
+        res.end(buffer);
+      },
+      (err) => {
+        fail(res, err instanceof BadRequest ? 400 : 500, err);
+      },
+    );
+  });
+});
 
-  try {
-    const page = await context.newPage();
+const port = Number(process.env.PORT || 8080);
 
-    await page.setViewport(viewport);
+server.listen(port, () => {
+  console.log(`Listening on port ${port}.`);
+});
 
-    // From the start, so that no layout ever counts with the UI.
-    await page.evaluateOnNewDocument((css) => {
-      const sheet = new CSSStyleSheet();
-
-      sheet.replaceSync(css);
-
-      document.adoptedStyleSheets.push(sheet);
-    }, HIDE_UI_CSS);
-
-    await page.goto(pageUrl, { waitUntil: "networkidle2" });
-
-    // MapLibre may still be drawing once the network is quiet.
-    await page
-      .waitForFunction(
-        () => {
-          const map = document.querySelector(".maplibregl-map");
-
-          return !map || map.hasAttribute("data-idle");
-        },
-        { timeout: MAP_IDLE_TIMEOUT },
-      )
-      .catch((err) => {
-        if (!(err instanceof puppeteer.TimeoutError)) {
-          throw err;
-        }
-
-        console.warn("Map not idle, taking the snapshot anyway:", pageUrl);
-      });
-
-    return await page.screenshot(imageProperties);
-  } finally {
-    await context.close();
-  }
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.once(signal, () => server.close(() => process.exit()));
 }

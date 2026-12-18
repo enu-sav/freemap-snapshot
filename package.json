@@ -9,14 +9,11 @@
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "dependencies": {
-    "color": "^5.0.3",
-    "puppeteer": "^25.16.0"
-  },
   "devDependencies": {
     "prettier": "^3.9.10"
   },
-  "allowScripts": {
-    "puppeteer@25.16.0": true
+  "dependencies": {
+    "osmtogeojson": "^3.0.0-beta.5",
+    "sharp": "^0.35.6"
   }
 }
