@@ -28,6 +28,22 @@ test("reads the view and the elements, from the hash or the query", () => {
   );
 });
 
+test("reads the picked element from panel", () => {
+  const url = (panel) =>
+    parseFreemapUrl(
+      `https://www.freemap.sk/#map=13/48.7/17.8&osm-relation=14296&panel=${panel}`,
+    ).elements;
+
+  assert.deepEqual(url("osm-relation/1556721"), [
+    { type: "relation", id: "14296" },
+    { type: "relation", id: "1556721" },
+  ]);
+  assert.deepEqual(url("osm-relation/14296"), [
+    { type: "relation", id: "14296" },
+  ]);
+  assert.deepEqual(url("osm-node/5"), [{ type: "relation", id: "14296" }]);
+});
+
 test("refuses a URL with nothing to show", () => {
   assert.throws(
     () => parseFreemapUrl("https://www.freemap.sk/#layers=O"),

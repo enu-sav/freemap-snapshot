@@ -42,7 +42,7 @@ Request:
 - Path: /
 - Content-Type: application/json
 - Body: JSON object with properties:
-  - `url` - Freemap URL of the map, for example https://www.freemap.sk/#map=13/48.622667/20.884063&layers=O&osm-relation=2384692. Of its parameters, `map` (zoom/lat/lon) sets the view, and `osm-relation` and `osm-way` the elements outlined; without `map` the view fits them. The base map is always OpenStreetMap's, whatever `layers` says.
+  - `url` - Freemap URL of the map, for example https://www.freemap.sk/#map=13/48.622667/20.884063&layers=O&osm-relation=2384692. Of its parameters, `map` (zoom/lat/lon) sets the view, and `osm-relation`, `osm-way` and an element in `panel` (as `panel=osm-relation/123`) the elements outlined; without `map` the view fits them. The base map is always OpenStreetMap's, whatever `layers` says.
   - `viewport` - optional object with `width` and `height` of the image in pixels, default 800 × 600, and `deviceScaleFactor`, default 1, by which the image is enlarged (2 for a sharp image on a high-density screen)
   - `imageProperties` - optional object with `type` (`jpeg`, `png` or `webp`) and `quality` (1–100) of the image, default `{ type: "jpeg", quality: 90 }`
   - `searchResultStyle` - optional object with the style of the outlines, as Leaflet's [path options](https://leafletjs.com/reference.html#path-option) `stroke`, `color`, `weight`, `opacity`, `fill`, `fillColor`, `fillOpacity`, `dashArray`, `lineCap` and `lineJoin`, with Leaflet's defaults

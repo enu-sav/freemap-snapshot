@@ -7,8 +7,8 @@ class BadRequest extends Error {}
 
 /**
  * What a Freemap map URL shows that this server draws: the view (`map`), the
- * OSM ways and relations (`osm-way`, `osm-relation`) and the base map, always
- * OpenStreetMap's own.
+ * OSM ways and relations (`osm-way`, `osm-relation`, `panel`) and the base
+ * map, always OpenStreetMap's own.
  */
 function parseFreemapUrl(url) {
   let parsed;
@@ -35,6 +35,14 @@ function parseFreemapUrl(url) {
       .filter((id) => /^\d+$/.test(id))
       .map((id) => ({ type, id })),
   );
+
+  // A search result picked but not kept on the map, e.g. `osm-relation/123`.
+  const [, type, id] =
+    /^osm-(way|relation)\/(\d+)(?:\/history)?$/.exec(params.get("panel")) ?? [];
+
+  if (type && !elements.some((e) => e.type === type && e.id === id)) {
+    elements.push({ type, id });
+  }
 
   if (!view && elements.length === 0) {
     throw new BadRequest(
